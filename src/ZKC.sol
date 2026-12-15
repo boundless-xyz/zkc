@@ -52,6 +52,10 @@ contract ZKC is
 
     uint256 public constant SUNSET_TIMESTAMP = 1793836800;
 
+    /// @notice Staking emissions stop at the epoch containing this timestamp (2027-01-02 00:00:00 UTC).
+    /// @dev Claims for earlier epochs stay open, so the staking mint has no timestamp revert.
+    uint256 public constant STAKING_SUNSET_TIMESTAMP = 1798848000;
+
     /// @notice Number of epochs per year
     uint256 public constant EPOCHS_PER_YEAR = Supply.EPOCHS_PER_YEAR;
 
@@ -207,23 +211,25 @@ contract ZKC is
     }
 
     /// @dev Before epoch initialization retain the original reporting behavior.
-    function _povwSunsetEpoch() internal view returns (uint256) {
+    function _sunsetEpoch(uint256 sunset) internal view returns (uint256) {
         if (!_epochsStarted()) return type(uint256).max;
-        if (epoch0StartTime >= SUNSET_TIMESTAMP) return 0;
-        return (SUNSET_TIMESTAMP - epoch0StartTime) / EPOCH_DURATION;
+        if (epoch0StartTime >= sunset) return 0;
+        return (sunset - epoch0StartTime) / EPOCH_DURATION;
     }
 
     /// @inheritdoc IZKC
     function getTotalPoVWEmissionsAtEpochStart(uint256 epoch) public view returns (uint256) {
-        uint256 cutoffEpoch = _povwSunsetEpoch();
+        uint256 cutoffEpoch = _sunsetEpoch(SUNSET_TIMESTAMP);
         if (epoch > cutoffEpoch) epoch = cutoffEpoch;
         uint256 totalEmissions = Supply.getSupplyAtEpoch(epoch) - INITIAL_SUPPLY;
         return (totalEmissions * POVW_ALLOCATION_BPS + BASIS_POINTS - 1) / BASIS_POINTS;
     }
 
     /// @inheritdoc IZKC
-    function getTotalStakingEmissionsAtEpochStart(uint256 epoch) public pure returns (uint256) {
-        // Staking must retain the original curve, including its compounding and rounding.
+    function getTotalStakingEmissionsAtEpochStart(uint256 epoch) public view returns (uint256) {
+        // Before the cutoff, staking retains the original curve, including its compounding and rounding.
+        uint256 cutoffEpoch = _sunsetEpoch(STAKING_SUNSET_TIMESTAMP);
+        if (epoch > cutoffEpoch) epoch = cutoffEpoch;
         uint256 totalEmissions = Supply.getSupplyAtEpoch(epoch) - INITIAL_SUPPLY;
         return (totalEmissions * STAKING_ALLOCATION_BPS) / BASIS_POINTS;
     }
@@ -235,13 +241,14 @@ contract ZKC is
 
     /// @inheritdoc IZKC
     function getPoVWEmissionsForEpoch(uint256 epoch) public returns (uint256) {
-        if (epoch >= _povwSunsetEpoch()) return 0;
+        if (epoch >= _sunsetEpoch(SUNSET_TIMESTAMP)) return 0;
         uint256 totalEmission = Supply.getEmissionsForEpoch(epoch);
         return (totalEmission * POVW_ALLOCATION_BPS + BASIS_POINTS - 1) / BASIS_POINTS;
     }
 
     /// @inheritdoc IZKC
     function getStakingEmissionsForEpoch(uint256 epoch) public returns (uint256) {
+        if (epoch >= _sunsetEpoch(STAKING_SUNSET_TIMESTAMP)) return 0;
         uint256 totalEmission = Supply.getEmissionsForEpoch(epoch);
         return (totalEmission * STAKING_ALLOCATION_BPS) / BASIS_POINTS;
     }
