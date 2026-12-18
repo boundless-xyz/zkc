@@ -45,9 +45,16 @@ export SALT="0x0000000000000000000000000000000000000000000000000000000000000001"
 
 ## Upgrades
 
+For Ethereum mainnet, leave `ZKC_IMPL_CONTRACT` unset. The manager builds `ZKCFreeze`
+with the `freeze` profile and rejects `--verify`. Plain `ZKC` would remove the account freeze.
+The staking upgrade validates the parent and checks storage against the live implementation.
+The missing-initializer exception applies only to the pinned build from `a58d8ae` with
+empty initializer data. Review the pin again if the audited bytecode changes.
+Update the mainnet metadata only after the Safe executes and the proxy is verified.
+
 ```bash
-# Upgrade ZKC
-CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --broadcast --verify
+# Prepare ZKCFreeze for the mainnet Safe. Omit --broadcast for a dry run.
+GNOSIS_EXECUTE=true CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --broadcast
 
 # Upgrade veZKC  
 CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-vezkc --broadcast --verify
@@ -63,7 +70,7 @@ CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-all --broadcast --verify
 CHAIN_KEY=ethereum-mainnet ./script/manage deploy-zkc --fireblocks --broadcast --verify
 
 # Upgrade with Fireblocks signing
-CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --fireblocks --broadcast --verify
+GNOSIS_EXECUTE=true CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --fireblocks --broadcast
 ```
 
 ## Files

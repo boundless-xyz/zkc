@@ -2,6 +2,7 @@
 pragma solidity ^0.8.20;
 
 import {console2} from "forge-std/Script.sol";
+import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {Upgrades, Options} from "openzeppelin-foundry-upgrades/Upgrades.sol";
 import {ConfigLoader, DeploymentConfig} from "./Config.s.sol";
 import {BaseDeployment} from "./BaseDeployment.s.sol";
@@ -38,12 +39,9 @@ import {SupplyCalculator} from "../src/calculators/SupplyCalculator.sol";
  *     --broadcast \
  *     --rpc-url http://127.0.0.1:8545
  *
- * # Option 3: Deploy a ZKC-derived implementation for a Safe upgrade (proxy untouched, deployment.toml untouched).
- * # Used for ZKCFreeze. The `freeze` profile strips CBOR metadata from the bytecode; FOUNDRY_OUT must point at its
- * # out dir because openzeppelin-foundry-upgrades reads artifacts from $FOUNDRY_OUT (default "out"), not the profile.
- * # Never pass --verify for this deployment. `script/manage upgrade-zkc` builds the reference from zkc-commit first.
- * GNOSIS_EXECUTE=true ZKC_IMPL_CONTRACT="ZKCFreeze.sol:ZKCFreeze" FOUNDRY_PROFILE=freeze FOUNDRY_OUT=out-freeze \
- * PRIVATE_KEY=0x... CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --broadcast
+ * # Mainnet Safe upgrade. The manager selects ZKCFreeze and its metadata-free build.
+ * # For direct Forge runs set FOUNDRY_PROFILE=freeze and FOUNDRY_OUT=out-freeze.
+ * GNOSIS_EXECUTE=true PRIVATE_KEY=0x... CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --broadcast
  *
  * # Then confirm the deployed code is the reviewed artifact (only the UUPS __self immutable may differ) and that
  * # it carries no CBOR metadata:
@@ -53,6 +51,10 @@ import {SupplyCalculator} from "../src/calculators/SupplyCalculator.sol";
  */
 // Base contract with common upgrade logic
 abstract contract BaseZKCUpgrade is BaseDeployment {
+    // ZKCFreeze creation bytecode from a58d8ae, built with the freeze profile.
+    bytes32 private constant STAKING_SUNSET_INIT_CODE_HASH =
+        0x471a48c2c78cac5ff627cc429d160e4a98d0c85aa742b4937a268a6868b42c28;
+
     /// @notice Deploy implementation and optionally upgrade ZKC contracts
     /// @param proxyAddress The proxy contract address to upgrade
     /// @param initializerData The initializer call data (empty for no initializer)
@@ -64,8 +66,16 @@ abstract contract BaseZKCUpgrade is BaseDeployment {
         // Check for deployment mode flags
         bool gnosisExecute = vm.envOr("GNOSIS_EXECUTE", false);
         bool skipSafetyChecks = vm.envOr("SKIP_SAFETY_CHECKS", false);
-        // Implementation to deploy; must inherit ZKC. Defaults to ZKC itself.
-        string memory implContract = vm.envOr("ZKC_IMPL_CONTRACT", string("ZKC.sol:ZKC"));
+        // Using plain ZKC on mainnet would release the existing account freeze.
+        string memory freeze = "ZKCFreeze.sol:ZKCFreeze";
+        string memory implContract = vm.envOr("ZKC_IMPL_CONTRACT", block.chainid == 1 ? freeze : "ZKC.sol:ZKC");
+        if (Strings.equal(implContract, freeze)) {
+            require(
+                Strings.equal(vm.envOr("FOUNDRY_PROFILE", string("")), "freeze")
+                    && Strings.equal(vm.envOr("FOUNDRY_OUT", string("")), "out-freeze"),
+                "ZKCFreeze requires FOUNDRY_PROFILE=freeze FOUNDRY_OUT=out-freeze"
+            );
+        }
         console2.log("Implementation contract: ", implContract);
 
         // Prepare upgrade options
@@ -82,9 +92,20 @@ abstract contract BaseZKCUpgrade is BaseDeployment {
 
             // Only set reference contract when doing safety checks
             string memory referenceBuildDir = string.concat("build-info-reference-", zkcCommit);
-            opts.referenceContract = string.concat(referenceBuildDir, ":ZKC");
+            opts.referenceContract = string.concat(referenceBuildDir, block.chainid == 1 ? ":ZKCFreeze" : ":ZKC");
             opts.referenceBuildInfoDir = referenceBuildDir;
             console2.log("Using reference build directory: ", referenceBuildDir);
+
+            if (block.chainid == 1 && Strings.equal(implContract, freeze) && initializerData.length == 0) {
+                require(_getImplementationAddress(proxyAddress) == config.zkcImpl, "ZKC implementation mismatch");
+                require(
+                    keccak256(vm.getCode(implContract)) == STAKING_SUNSET_INIT_CODE_HASH, "Unexpected ZKCFreeze build"
+                );
+                // This proxy is initialized. ZKCFreeze adds no storage and inherits ZKC's initializer.
+                // Validate the parent without exceptions before allowing the inherited initializer on this build.
+                Upgrades.validateUpgrade("ZKC.sol:ZKC", opts);
+                opts.unsafeAllow = "missing-initializer";
+            }
         }
 
         if (gnosisExecute) {

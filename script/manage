@@ -134,12 +134,20 @@ print(commit.strip())
     fi
     
     # Create new worktree
-    git worktree add "$worktree_path" "$deployed_commit"
+    git worktree add --detach "$worktree_path" "$deployed_commit"
     
     # Build reference and copy build info
     echo "🔨 Building reference contracts..."
     (
         cd "$worktree_path"
+        if [[ "$contract_type" == zkc && "$CHAIN_ID" == 1 ]]; then
+            git submodule update --init --recursive --jobs 6
+            FOUNDRY_PROFILE=freeze FOUNDRY_OUT=out-freeze forge build src/ZKCFreeze.sol
+            mkdir -p "$OLDPWD/$reference_dir"
+            cp out-freeze/build-info/*.json "$OLDPWD/$reference_dir/"
+            exit 0
+        fi
+
         # Clean and do a full build to ensure complete build info
         forge clean
         
@@ -249,6 +257,8 @@ forge_script() {
     # deployment.toml is now updated automatically via FFI calls in the Solidity scripts
     if [[ "$script_name" == "Deploy"* ]] && [[ " $@ " == *" --broadcast "* ]]; then
         echo "✅ Deployment completed - deployment.toml updated automatically"
+    elif [[ "$script_name" == UpgradeZKC && "${GNOSIS_EXECUTE:-false}" == true && " $* " == *" --broadcast "* ]]; then
+        echo "Implementation prepared. Update deployment.toml after the Safe executes the upgrade."
     elif [[ "$script_name" == "Upgrade"* ]] && [[ " $@ " == *" --broadcast "* ]]; then
         echo "✅ Upgrade completed - deployment.toml updated automatically"
     fi
@@ -303,7 +313,7 @@ Environment Variables:
   PRIVATE_KEY            Required. Private key for transaction signing (0x...)
   GNOSIS_EXECUTE         Optional. Set to 'true' to generate Gnosis Safe calldata without executing transactions
   SKIP_SAFETY_CHECKS     Optional. Set to 'true' to skip upgrade safety checks (WARNING: unsafe!)
-  ZKC_IMPL_CONTRACT      Optional (upgrade-zkc). ZKC-derived implementation to deploy, e.g. ZKCFreeze.sol:ZKCFreeze. --verify is refused.
+  ZKC_IMPL_CONTRACT      Override the ZKC upgrade implementation. Mainnet defaults to ZKCFreeze.sol:ZKCFreeze and refuses --verify.
   INITIAL_LOCKED         Required for upgrade-supply-calculator-initv2. Locked value in wei (e.g., 794546893000000000000000000)
   ADMIN_TO_ADD           Required for add-*-admin commands. Admin address to grant role to (0x...)
   ADMIN_TO_REMOVE        Required for remove-*-admin commands. Admin address to revoke role from (0x...)
@@ -336,11 +346,11 @@ Examples:
   # Deploy SupplyCalculator to anvil (requires ZKC already deployed)
   PRIVATE_KEY=0x... INITIAL_UNLOCKED="500000000000000000000000000" CHAIN_KEY=anvil ./script/manage deploy-supply-calculator --broadcast
   
-  # Upgrade ZKC on mainnet with verification (no initializer)
-  PRIVATE_KEY=0x... CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --broadcast --verify
+  # Prepare ZKCFreeze for the mainnet Safe (no initializer)
+  GNOSIS_EXECUTE=true PRIVATE_KEY=0x... CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --broadcast
   
   # Upgrade ZKC and call initializeV2
-  PRIVATE_KEY=0x... CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc-initv2 --broadcast --verify
+  PRIVATE_KEY=0x... CHAIN_KEY=anvil ./script/manage upgrade-zkc-initv2 --broadcast
   
   # Start ZKC epochs (call initializeV3 without upgrade)
   PRIVATE_KEY=0x... CHAIN_KEY=ethereum-mainnet ./script/manage zkc-start-epochs --broadcast
@@ -408,10 +418,6 @@ Gnosis Safe Examples (GNOSIS_EXECUTE=true):
 
   # Generate role revoke calldata for Gnosis Safe
   GNOSIS_EXECUTE=true POVW_MINTER=0x123... CHAIN_KEY=ethereum-mainnet ./script/manage remove-povw-minter
-
-  # Deploy ZKCFreeze for a Safe upgrade: metadata-free bytecode, no verification, proxy and deployment.toml untouched
-  GNOSIS_EXECUTE=true ZKC_IMPL_CONTRACT=ZKCFreeze.sol:ZKCFreeze FOUNDRY_PROFILE=freeze FOUNDRY_OUT=out-freeze \
-  PRIVATE_KEY=0x... CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --broadcast
 
 Notes:
   - Network configuration is loaded from deployment.toml and deployment_secrets.toml
@@ -545,6 +551,16 @@ main() {
     fi
     echo "✅ Chain ID verified: $CHAIN_ID"
     
+    if [[ "$COMMAND" == upgrade-zkc || "$COMMAND" == upgrade-zkc-initv2 ]]; then
+        if [[ "$CHAIN_ID" == 1 ]]; then
+            export ZKC_IMPL_CONTRACT="${ZKC_IMPL_CONTRACT:-ZKCFreeze.sol:ZKCFreeze}"
+        fi
+        if [[ "${ZKC_IMPL_CONTRACT:-}" == ZKCFreeze.sol:ZKCFreeze ]]; then
+            # OpenZeppelin reads FOUNDRY_OUT independently of the Foundry profile.
+            export FOUNDRY_PROFILE=freeze FOUNDRY_OUT=out-freeze
+        fi
+    fi
+
     # A ZKC-derived implementation (e.g. ZKCFreeze) must never be source-verified.
     if [[ -n "${ZKC_IMPL_CONTRACT:-}" ]] && [[ " ${SCRIPT_ARGS[*]+"${SCRIPT_ARGS[*]}"} " == *" --verify "* ]]; then
         echo "❌ --verify is not allowed when ZKC_IMPL_CONTRACT is set"
@@ -584,8 +600,13 @@ main() {
         # Always ensure current build is clean and complete for all upgrades
         echo "🧹 Cleaning current build artifacts..."
         forge clean
-        echo "🔨 Rebuilding all contracts for upgrade..."
-        forge build
+        echo "🔨 Rebuilding contracts for upgrade..."
+        if [[ "$COMMAND" == upgrade-zkc && "${ZKC_IMPL_CONTRACT:-}" == ZKCFreeze.sol:ZKCFreeze ]]; then
+            # OpenZeppelin needs one build containing both ZKC and the derived implementation.
+            forge build script/Upgrade.s.sol src/ZKCFreeze.sol
+        else
+            forge build
+        fi
         echo "✅ Current build completed successfully"
     fi
     
