@@ -45,15 +45,16 @@ export SALT="0x0000000000000000000000000000000000000000000000000000000000000001"
 
 ## Upgrades
 
-For Ethereum mainnet, leave `ZKC_IMPL_CONTRACT` unset. The manager builds `ZKCFreeze`
-with the `freeze` profile and rejects `--verify`. Plain `ZKC` would remove the account freeze.
+For Ethereum mainnet, leave `ZKC_IMPL_CONTRACT` unset. The manager builds the ZKC staking sunset
+implementation with the `freeze` profile and rejects `--verify`. Using the base token contract would
+remove the existing account restriction.
 The staking upgrade validates the parent and checks storage against the live implementation.
 The missing-initializer exception applies only to the pinned build from `a58d8ae` with
 empty initializer data. Review the pin again if the audited bytecode changes.
 Update the mainnet metadata only after the Safe executes and the proxy is verified.
 
 ```bash
-# Prepare ZKCFreeze for the mainnet Safe. Omit --broadcast for a dry run.
+# Prepare the ZKC staking sunset upgrade for the mainnet Safe. Omit --broadcast for a dry run.
 GNOSIS_EXECUTE=true CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --broadcast
 
 # Upgrade veZKC  

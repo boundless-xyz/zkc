@@ -6,7 +6,7 @@
 
 The core contracts for ZKC. Includes the token itself, as well as its associated staking and emissions contracts.
 
-The [Ethereum staking sunset handoff](handoff/staking-sunset/README.md) covers the new ZKCFreeze implementation at [`0x7Da6A9A15b9a8945E00934a7dfFA8037514B1FD8`](https://etherscan.io/address/0x7Da6A9A15b9a8945E00934a7dfFA8037514B1FD8), the [deployment receipt](https://etherscan.io/tx/0x8cd1ab5da2870cd599d627dd028b18d8a7606217ac513513456cb52bd8ae485b), runtime hash and fork tests.
+The [Ethereum staking sunset handoff](handoff/staking-sunset/README.md) covers the new ZKC implementation at [`0x7Da6A9A15b9a8945E00934a7dfFA8037514B1FD8`](https://etherscan.io/address/0x7Da6A9A15b9a8945E00934a7dfFA8037514B1FD8), the [deployment receipt](https://etherscan.io/tx/0x8cd1ab5da2870cd599d627dd028b18d8a7606217ac513513456cb52bd8ae485b), runtime hash and fork tests.
 
 ## Repository Structure
 

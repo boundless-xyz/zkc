@@ -27,9 +27,9 @@ build_info = true
 build_info_path = "out-reference/build-info"
 extra_output = ["storageLayout"]
 
-# Profile for the ZKCFreeze deployment: no CBOR metadata / IPFS hash in the runtime code,
+# Profile for the ZKC staking sunset deployment: no CBOR metadata / IPFS hash in the runtime code,
 # so the deployed bytecode carries no fingerprint of the source or compiler metadata.
-# Build, test and deploy ZKCFreeze only with FOUNDRY_PROFILE=freeze.
+# Build, test and deploy this implementation only with FOUNDRY_PROFILE=freeze.
 [profile.freeze]
 out = "out-freeze"
 cache_path = "cache-freeze"

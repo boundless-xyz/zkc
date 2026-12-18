@@ -39,7 +39,7 @@ import {SupplyCalculator} from "../src/calculators/SupplyCalculator.sol";
  *     --broadcast \
  *     --rpc-url http://127.0.0.1:8545
  *
- * # Mainnet Safe upgrade. The manager selects ZKCFreeze and its metadata-free build.
+ * # Mainnet Safe upgrade. The manager selects the metadata-free ZKC staking sunset build.
  * # For direct Forge runs set FOUNDRY_PROFILE=freeze and FOUNDRY_OUT=out-freeze.
  * GNOSIS_EXECUTE=true PRIVATE_KEY=0x... CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --broadcast
  *
@@ -51,7 +51,7 @@ import {SupplyCalculator} from "../src/calculators/SupplyCalculator.sol";
  */
 // Base contract with common upgrade logic
 abstract contract BaseZKCUpgrade is BaseDeployment {
-    // ZKCFreeze creation bytecode from a58d8ae, built with the freeze profile.
+    // ZKC staking sunset creation bytecode from a58d8ae, built with the freeze profile.
     bytes32 private constant STAKING_SUNSET_INIT_CODE_HASH =
         0x471a48c2c78cac5ff627cc429d160e4a98d0c85aa742b4937a268a6868b42c28;
 
@@ -73,10 +73,10 @@ abstract contract BaseZKCUpgrade is BaseDeployment {
             require(
                 Strings.equal(vm.envOr("FOUNDRY_PROFILE", string("")), "freeze")
                     && Strings.equal(vm.envOr("FOUNDRY_OUT", string("")), "out-freeze"),
-                "ZKCFreeze requires FOUNDRY_PROFILE=freeze FOUNDRY_OUT=out-freeze"
+                "The ZKC staking sunset build requires FOUNDRY_PROFILE=freeze FOUNDRY_OUT=out-freeze"
             );
         }
-        console2.log("Implementation contract: ", implContract);
+        console2.log("Implementation artifact: ", implContract);
 
         // Prepare upgrade options
         Options memory opts;
@@ -99,9 +99,10 @@ abstract contract BaseZKCUpgrade is BaseDeployment {
             if (block.chainid == 1 && Strings.equal(implContract, freeze) && initializerData.length == 0) {
                 require(_getImplementationAddress(proxyAddress) == config.zkcImpl, "ZKC implementation mismatch");
                 require(
-                    keccak256(vm.getCode(implContract)) == STAKING_SUNSET_INIT_CODE_HASH, "Unexpected ZKCFreeze build"
+                    keccak256(vm.getCode(implContract)) == STAKING_SUNSET_INIT_CODE_HASH,
+                    "Unexpected ZKC staking sunset build"
                 );
-                // This proxy is initialized. ZKCFreeze adds no storage and inherits ZKC's initializer.
+                // This proxy is initialized. The upgrade adds no storage and inherits ZKC's initializer.
                 // Validate the parent without exceptions before allowing the inherited initializer on this build.
                 Upgrades.validateUpgrade("ZKC.sol:ZKC", opts);
                 opts.unsafeAllow = "missing-initializer";

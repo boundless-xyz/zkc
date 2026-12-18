@@ -1,10 +1,10 @@
 # Ethereum ZKC staking sunset
 
-[ZKCFreeze](https://etherscan.io/address/0x7Da6A9A15b9a8945E00934a7dfFA8037514B1FD8) was deployed at `0x7Da6A9A15b9a8945E00934a7dfFA8037514B1FD8` in Ethereum block 26,659,075. The [deployment receipt](https://etherscan.io/tx/0x8cd1ab5da2870cd599d627dd028b18d8a7606217ac513513456cb52bd8ae485b) records contract creation. Upgrading the proxy requires a separate Safe call.
+The [ZKC staking sunset implementation](https://etherscan.io/address/0x7Da6A9A15b9a8945E00934a7dfFA8037514B1FD8) was deployed at `0x7Da6A9A15b9a8945E00934a7dfFA8037514B1FD8` in Ethereum block 26,659,075. The [deployment receipt](https://etherscan.io/tx/0x8cd1ab5da2870cd599d627dd028b18d8a7606217ac513513456cb52bd8ae485b) records contract creation. Upgrading the proxy requires a separate Safe call.
 
 The deployed runtime bytecode has Keccak-256 hash `0x765eb58a0cd4cc3753595e73f2c3cde38a2661d881cb61caf8c15769388ff0cf`.
 
-The contract sources match [staking sunset PR #46 at a58d8ae](https://github.com/boundless-xyz/zkc/pull/46/commits/a58d8ae304590aaab4d6e2088ec76b0a02fcf8ad). The [mainnet metadata](../../deployment.toml) describes the implementation active before the upgrade. The [deployment defaults](../../script/README.md#upgrades) select [ZKCFreeze](../../src/ZKCFreeze.sol) to preserve the account restriction.
+The contract sources match [staking sunset PR #46 at a58d8ae](https://github.com/boundless-xyz/zkc/pull/46/commits/a58d8ae304590aaab4d6e2088ec76b0a02fcf8ad). The [mainnet metadata](../../deployment.toml) describes the implementation active before the upgrade. The [deployment defaults](../../script/README.md#upgrades) preserve the existing account restriction.
 
 | Ethereum mainnet | Expected value |
 | --- | --- |

@@ -9,7 +9,7 @@ import {StakingRewards} from "../../src/rewards/StakingRewards.sol";
 import {SupplyCalculator} from "../../src/calculators/SupplyCalculator.sol";
 import {ISafe} from "./ZKCFreeze.Fork.t.sol";
 
-/// @notice Mainnet fork test for the staking emissions cutoff, upgrading from the live ZKCFreeze implementation.
+/// @notice Mainnet fork test for the staking emissions cutoff, upgrading from the live ZKC implementation.
 /// @dev Run with: MAINNET_RPC_URL=<url> FOUNDRY_PROFILE=freeze forge test --match-contract ZKCStakingSunsetForkTest
 contract ZKCStakingSunsetForkTest is Test {
     ZKC constant zkc = ZKC(0x000006c2A22ff4A44ff1f5d0F2ed65F781F55555);

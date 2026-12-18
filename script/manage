@@ -313,7 +313,7 @@ Environment Variables:
   PRIVATE_KEY            Required. Private key for transaction signing (0x...)
   GNOSIS_EXECUTE         Optional. Set to 'true' to generate Gnosis Safe calldata without executing transactions
   SKIP_SAFETY_CHECKS     Optional. Set to 'true' to skip upgrade safety checks (WARNING: unsafe!)
-  ZKC_IMPL_CONTRACT      Override the ZKC upgrade implementation. Mainnet defaults to ZKCFreeze.sol:ZKCFreeze and refuses --verify.
+  ZKC_IMPL_CONTRACT      Override the ZKC upgrade implementation. Mainnet defaults to the staking sunset implementation and refuses --verify.
   INITIAL_LOCKED         Required for upgrade-supply-calculator-initv2. Locked value in wei (e.g., 794546893000000000000000000)
   ADMIN_TO_ADD           Required for add-*-admin commands. Admin address to grant role to (0x...)
   ADMIN_TO_REMOVE        Required for remove-*-admin commands. Admin address to revoke role from (0x...)
@@ -346,7 +346,7 @@ Examples:
   # Deploy SupplyCalculator to anvil (requires ZKC already deployed)
   PRIVATE_KEY=0x... INITIAL_UNLOCKED="500000000000000000000000000" CHAIN_KEY=anvil ./script/manage deploy-supply-calculator --broadcast
   
-  # Prepare ZKCFreeze for the mainnet Safe (no initializer)
+  # Prepare the ZKC staking sunset upgrade for the mainnet Safe (no initializer)
   GNOSIS_EXECUTE=true PRIVATE_KEY=0x... CHAIN_KEY=ethereum-mainnet ./script/manage upgrade-zkc --broadcast
   
   # Upgrade ZKC and call initializeV2
@@ -561,7 +561,7 @@ main() {
         fi
     fi
 
-    # A ZKC-derived implementation (e.g. ZKCFreeze) must never be source-verified.
+    # A ZKC-derived implementation must never be source-verified.
     if [[ -n "${ZKC_IMPL_CONTRACT:-}" ]] && [[ " ${SCRIPT_ARGS[*]+"${SCRIPT_ARGS[*]}"} " == *" --verify "* ]]; then
         echo "❌ --verify is not allowed when ZKC_IMPL_CONTRACT is set"
         exit 1
