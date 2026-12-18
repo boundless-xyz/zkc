@@ -91,7 +91,9 @@ CHAIN_KEY=ethereum-sepolia ./script/manage deploy-zkc --broadcast --verify
 CHAIN_KEY=ethereum-mainnet ./script/manage deploy-zkc --fireblocks --broadcast --verify
 ```
 
-## Sunset verification
+## Previous PoVW sunset verification
+
+For the later [staking sunset](../handoff/staking-sunset/README.md), only the ZKC proxy changes. The multi-contract upgrade and rollback below apply to the earlier PoVW release.
 
 Use this branch with the sibling `market` checkout on `codex/protocol-sunset`.
 The shared [fork runbook](../../market/contracts/fork-test/README.md) covers setup,

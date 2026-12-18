@@ -227,6 +227,9 @@ contract ZKCSunsetTest is Test {
         // T + 365 days is past the staking cutoff: supply grew up to epoch 239 and then stopped.
         assertGt(token.totalSupply(), supply);
         assertEq(token.totalSupply(), token.getSupplyAtEpochStart(STAKING_CUTOFF_EPOCH));
+        uint256 roundedSupply = c.totalSupplyAmountRounded();
+        assertEq(roundedSupply, 1_083_140_992);
+        assertEq(roundedSupply - token.INITIAL_SUPPLY() / 1e18, 83_140_992);
         vm.warp(T + 3650 days);
         assertEq(c.totalSupply(), token.getSupplyAtEpochStart(STAKING_CUTOFF_EPOCH));
     }
@@ -491,6 +494,8 @@ contract ZKCSunsetTest is Test {
     function testStakingCutoffBoundaryMatchesMainnetSchedule() public {
         upgrade();
         assertEq(token.STAKING_SUNSET_TIMESTAMP(), ST);
+        assertEq(token.getEpochStartTime(238), 1_798_663_295); // 2026-12-30 20:41:35 UTC
+        assertEq(token.getEpochEndTime(238), 1_798_836_094); // 2027-01-01 20:41:34 UTC, inclusive
         assertEq(token.getStakingEmissionsForEpoch(237), original.getStakingEmissionsForEpoch(237));
         assertEq(token.getStakingEmissionsForEpoch(238), 94386436933005554807692);
         assertEq(token.getStakingEmissionsForEpoch(239), 0);

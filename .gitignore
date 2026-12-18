@@ -30,3 +30,6 @@ token-release-schedule.csv
 out-freeze/
 cache-freeze/
 /broadcast/DeployZKCSweep.s.sol/1/
+
+# The unsigned Safe packet is distributed separately.
+/handoff/staking-sunset/*.json

@@ -15,6 +15,7 @@ ffi = true
 fs_permissions = [
   { access = "read", path = "out" },
   { access = "read-write", path = "deployment.toml" },
+  { access = "read", path = "handoff/staking-sunset/ethereum-mainnet-zkc-upgrade.json" },
   { access = "read", path = "build-info-reference" }
 ]
 
@@ -38,6 +39,7 @@ cbor_metadata = false
 fs_permissions = [
   { access = "read", path = "out-freeze" },
   { access = "read-write", path = "deployment.toml" },
+  { access = "read", path = "handoff/staking-sunset/ethereum-mainnet-zkc-upgrade.json" },
   { access = "read", path = "build-info-reference" }
 ]
 

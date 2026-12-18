@@ -28,25 +28,34 @@ contract ZKCStakingSunsetForkTest is Test {
     uint256 constant FROZEN_STAKING_TOTAL = 22828240906698668139429451;
     uint256 constant FROZEN_SUPPLY = 1083140992031818084647157448;
 
-    ZKCFreeze impl;
+    uint256 constant LAST_START = 1_798_663_295; // 2026-12-30 20:41:35 UTC
+    uint256 constant CUTOFF = 1_798_836_095; // 2027-01-01 20:41:35 UTC
 
-    function setUp() public {
+    ZKCFreeze impl;
+    uint256 internal forkEpoch;
+
+    function setUp() public virtual {
+        _setUpFork(FORK_BLOCK, 225);
+        impl = new ZKCFreeze();
+    }
+
+    function _setUpFork(uint256 forkBlock, uint256 epoch) internal {
         string memory rpc = vm.envOr("MAINNET_RPC_URL", string(""));
         if (bytes(rpc).length == 0) {
             vm.skip(true);
             return;
         }
-        vm.createSelectFork(rpc, FORK_BLOCK);
+        vm.createSelectFork(rpc, forkBlock);
         assertEq(_impl(), LIVE_IMPL, "unexpected current ZKC impl");
         assertEq(zkc.epoch0StartTime(), EPOCH0);
-        assertEq(zkc.getCurrentEpoch(), 225);
+        forkEpoch = epoch;
+        assertEq(zkc.getCurrentEpoch(), forkEpoch);
         (uint256 staked, uint256 withdrawableAt) = vezkc.getStakedAmountAndWithdrawalTime(STAKER);
         assertGt(staked, 0, "staker has no position");
         assertEq(withdrawableAt, 0, "staker is already unstaking");
-        impl = new ZKCFreeze();
     }
 
-    function _upgrade() internal {
+    function _upgrade() internal virtual {
         vm.prank(SAFE);
         zkc.upgradeToAndCall(address(impl), "");
         assertEq(_impl(), address(impl));
@@ -101,6 +110,49 @@ contract ZKCStakingSunsetForkTest is Test {
         assertTrue(zkc.hasRole(zkc.STAKING_MINTER_ROLE(), address(rewards)));
     }
 
+    function test_lastPaidEpochIs238() public {
+        _upgrade();
+        assertEq(zkc.getEpochStartTime(238), LAST_START);
+        assertEq(zkc.getEpochEndTime(238), CUTOFF - 1);
+        assertEq(zkc.getEpochStartTime(239), CUTOFF);
+
+        vm.warp(LAST_START);
+        assertEq(zkc.getCurrentEpoch(), 238);
+        assertGt(zkc.getStakingEmissionsForEpoch(238), 0);
+        vm.warp(CUTOFF - 1);
+        assertEq(zkc.getCurrentEpoch(), 238);
+        vm.warp(CUTOFF);
+        assertEq(zkc.getCurrentEpoch(), 239);
+        assertEq(zkc.getStakingEmissionsForEpoch(239), 0);
+        assertEq(zkc.getEmissionsForEpoch(239), 0);
+    }
+
+    function test_finalScheduledEmissionsAndSupply() public {
+        _upgrade();
+        uint256 povw = zkc.getTotalPoVWEmissionsAtEpochStart(239);
+        uint256 staking = zkc.getTotalStakingEmissionsAtEpochStart(239);
+        assertEq(povw, 60_312_751.125119416507727997 ether);
+        assertEq(staking, 22_828_240.906698668139429451 ether);
+        uint256 scheduled = povw + staking;
+        assertEq(scheduled, 83_140_992.031818084647157448 ether);
+        assertEq(zkc.INITIAL_SUPPLY(), 1_000_000_000 ether);
+        uint256 supply = zkc.INITIAL_SUPPLY() + scheduled;
+
+        vm.warp(CUTOFF - 1);
+        assertLt(zkc.totalSupply(), supply);
+        vm.warp(CUTOFF);
+        assertEq(zkc.totalSupply(), supply);
+        assertEq(calculator.totalSupplyAmountRounded(), 1_083_140_992);
+        assertEq(calculator.totalSupplyAmountRounded() - zkc.INITIAL_SUPPLY() / 1e18, 83_140_992);
+
+        // The old schedule reaches the same total at epoch 239 but keeps growing afterwards.
+        assertEq(zkc.getSupplyAtEpochStart(240), supply);
+        vm.warp(CUTOFF + 3650 days);
+        assertEq(zkc.totalSupply(), supply);
+        assertEq(calculator.totalSupply(), supply);
+        assertEq(zkc.getEmissionsForEpoch(zkc.getCurrentEpoch()), 0);
+    }
+
     function test_scheduleIsFrozenFromEpoch239() public {
         _upgrade();
         assertEq(zkc.STAKING_SUNSET_TIMESTAMP(), 1798848000);
@@ -128,7 +180,7 @@ contract ZKCStakingSunsetForkTest is Test {
         uint256 id = vm.snapshotState();
         vm.warp(_epochStart(241));
         vm.startPrank(STAKER);
-        uint256 expected = rewards.claimRewards(_range(225, 238));
+        uint256 expected = rewards.claimRewards(_range(forkEpoch, 238));
         // Under the live implementation these two epochs would still pay.
         assertGt(rewards.claimRewards(_range(239, 240)), 0);
         vm.stopPrank();
@@ -141,7 +193,7 @@ contract ZKCStakingSunsetForkTest is Test {
         uint256 claimed = zkc.stakingClaimed();
 
         vm.startPrank(STAKER);
-        assertEq(rewards.claimRewards(_range(225, 240)), expected);
+        assertEq(rewards.claimRewards(_range(forkEpoch, 240)), expected);
         assertEq(zkc.balanceOf(STAKER), balance + expected);
         assertEq(zkc.stakingClaimed(), claimed + expected);
         assertTrue(rewards.hasUserClaimedRewards(STAKER, 239));
@@ -160,7 +212,7 @@ contract ZKCStakingSunsetForkTest is Test {
         vm.warp(block.timestamp + 30 days);
         vezkc.completeUnstake();
         // Epochs earned before the cutoff remain claimable after the position is closed.
-        uint256 late = rewards.claimRewards(_range(230, 238));
+        uint256 late = rewards.claimRewards(_range(forkEpoch, 238));
         vm.stopPrank();
         assertGt(late, 0);
         assertEq(zkc.balanceOf(STAKER), balance + staked + late);
@@ -192,19 +244,21 @@ contract ZKCStakingSunsetForkTest is Test {
         bytes memory data = abi.encodeWithSignature("upgradeToAndCall(address,bytes)", address(impl), "");
         bytes32 txHash = safe.getTransactionHash(address(zkc), 0, data, 0, 0, 0, 0, address(0), address(0), nonce);
 
-        address[] memory signers = _sortedFirst(safe.getOwners(), 3);
-        bytes memory sigs;
-        for (uint256 i; i < signers.length; ++i) {
-            vm.prank(signers[i]);
-            safe.approveHash(txHash);
-            sigs = abi.encodePacked(sigs, bytes32(uint256(uint160(signers[i]))), bytes32(0), uint8(1));
-        }
-        vm.prank(signers[0]);
+        bytes memory sigs = _approve(safe, txHash, 3);
         assertTrue(safe.execTransaction(address(zkc), 0, data, 0, 0, 0, 0, address(0), payable(address(0)), sigs));
 
         assertEq(safe.nonce(), nonce + 1);
         assertEq(_impl(), address(impl));
         assertEq(zkc.getSupplyAtEpochStart(300), FROZEN_SUPPLY);
+    }
+
+    function _approve(ISafe safe, bytes32 txHash, uint256 count) internal returns (bytes memory sigs) {
+        address[] memory signers = _sortedFirst(safe.getOwners(), count);
+        for (uint256 i; i < signers.length; ++i) {
+            vm.prank(signers[i]);
+            safe.approveHash(txHash);
+            sigs = abi.encodePacked(sigs, bytes32(uint256(uint160(signers[i]))), bytes32(0), uint8(1));
+        }
     }
 
     function _sortedFirst(address[] memory a, uint256 n) internal pure returns (address[] memory out) {

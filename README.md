@@ -6,6 +6,8 @@
 
 The core contracts for ZKC. Includes the token itself, as well as its associated staking and emissions contracts.
 
+See the [Ethereum staking sunset handoff](handoff/staking-sunset/README.md) for the deployed implementation checks, Safe review and final emission schedule.
+
 ## Repository Structure
 
 * **ZKC Token (`src/ZKC.sol`)** is the main ERC20 token with epoch-based inflation and emissions.
