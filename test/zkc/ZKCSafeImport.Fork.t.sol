@@ -12,18 +12,16 @@ interface ISafeVersion {
 /// @dev Replay the staking suite through the live Safe and deployed implementation on a pinned fork.
 contract ZKCSafeImportForkTest is ZKCStakingSunsetForkTest {
     ISafe constant safe = ISafe(SAFE);
+    address constant DEPLOYED_IMPL = 0x7Da6A9A15b9a8945E00934a7dfFA8037514B1FD8;
+    bytes32 constant RUNTIME_HASH = 0x765eb58a0cd4cc3753595e73f2c3cde38a2661d881cb61caf8c15769388ff0cf;
     string constant PACKET = "handoff/staking-sunset/ethereum-mainnet-zkc-upgrade.json";
     bytes internal callData;
 
     function setUp() public override {
-        if (!vm.envOr("ZKC_TEST_DEPLOYED", false)) {
-            vm.skip(true);
-            return;
+        if (vm.envExists("ZKC_PACKET_SHA256")) {
+            require(bytes(vm.envString("MAINNET_RPC_URL")).length > 0, "missing MAINNET_RPC_URL");
+            _checkPacket();
         }
-        require(bytes(vm.envString("MAINNET_RPC_URL")).length > 0, "missing MAINNET_RPC_URL");
-        // Pin every byte, including the ABI, to the file validated with Transaction Builder.
-        string memory json = vm.readFile(PACKET);
-        assertEq(sha256(bytes(json)), vm.envBytes32("ZKC_PACKET_SHA256"), "unexpected Safe file");
 
         _setUpFork(26_659_385, 231);
         assertEq(block.chainid, 1);
@@ -32,18 +30,24 @@ contract ZKCSafeImportForkTest is ZKCStakingSunsetForkTest {
         assertEq(safe.getOwners().length, 6);
         assertTrue(zkc.hasRole(zkc.ADMIN_ROLE(), SAFE));
 
+        impl = ZKCFreeze(DEPLOYED_IMPL);
+        assertEq(DEPLOYED_IMPL.codehash, RUNTIME_HASH, "unexpected implementation");
+        assertEq(impl.proxiableUUID(), IMPL_SLOT);
+        callData = abi.encodeCall(zkc.upgradeToAndCall, (DEPLOYED_IMPL, ""));
+    }
+
+    function _checkPacket() internal view {
+        // The private file must match both the reviewed bytes and the public fork call.
+        string memory json = vm.readFile(PACKET);
+        assertEq(sha256(bytes(json)), vm.envBytes32("ZKC_PACKET_SHA256"), "unexpected Safe file");
         assertEq(vm.parseJsonString(json, ".chainId"), "1");
         assertEq(vm.parseJsonAddress(json, ".meta.createdFromSafeAddress"), SAFE);
         assertFalse(vm.keyExistsJson(json, ".transactions[1]"));
         assertEq(vm.parseJsonAddress(json, ".transactions[0].to"), address(zkc));
         assertEq(vm.parseJsonString(json, ".transactions[0].value"), "0");
         assertEq(vm.parseJsonString(json, ".transactions[0].contractMethod.name"), "upgradeToAndCall");
-        impl = ZKCFreeze(vm.parseJsonAddress(json, ".transactions[0].contractInputsValues.newImplementation"));
-        bytes memory init = vm.parseJsonBytes(json, ".transactions[0].contractInputsValues.data");
-        assertEq(init.length, 0);
-        assertEq(address(impl).codehash, vm.envBytes32("ZKC_RUNTIME_HASH"), "unexpected implementation");
-        assertEq(impl.proxiableUUID(), IMPL_SLOT);
-        callData = abi.encodeCall(zkc.upgradeToAndCall, (address(impl), init));
+        assertEq(vm.parseJsonAddress(json, ".transactions[0].contractInputsValues.newImplementation"), DEPLOYED_IMPL);
+        assertEq(vm.parseJsonBytes(json, ".transactions[0].contractInputsValues.data").length, 0);
     }
 
     function _execute(address to, bytes memory data, uint256 count) internal {
@@ -74,7 +78,7 @@ contract ZKCSafeImportForkTest is ZKCStakingSunsetForkTest {
         assertEq(_impl(), LIVE_IMPL);
     }
 
-    function test_importAfterNonceAdvancesInLastPaidEpoch() public {
+    function test_upgradeAfterNonceAdvancesInLastPaidEpoch() public {
         // A prior transaction can consume the next nonce before the upgrade is signed.
         uint256 nonce = safe.nonce();
         _execute(SAFE, "", 3);

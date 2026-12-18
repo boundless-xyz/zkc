@@ -1,6 +1,8 @@
 # Ethereum ZKC staking sunset
 
-Use the unsigned Transaction Builder file supplied separately with the Foundation review notes. The implementation is deployed. The remaining change is one Safe call to the ZKC proxy. Check the proxy before signing and skip deployment scripts.
+[ZKCFreeze](https://etherscan.io/address/0x7Da6A9A15b9a8945E00934a7dfFA8037514B1FD8) was deployed at `0x7Da6A9A15b9a8945E00934a7dfFA8037514B1FD8` in Ethereum block 26,659,075. The [deployment receipt](https://etherscan.io/tx/0x8cd1ab5da2870cd599d627dd028b18d8a7606217ac513513456cb52bd8ae485b) records contract creation. Upgrading the proxy requires a separate Safe call.
+
+The deployed runtime bytecode has Keccak-256 hash `0x765eb58a0cd4cc3753595e73f2c3cde38a2661d881cb61caf8c15769388ff0cf`.
 
 The contract sources match [staking sunset PR #46 at a58d8ae](https://github.com/boundless-xyz/zkc/pull/46/commits/a58d8ae304590aaab4d6e2088ec76b0a02fcf8ad). The [mainnet metadata](../../deployment.toml) describes the implementation active before the upgrade. The [deployment defaults](../../script/README.md#upgrades) select [ZKCFreeze](../../src/ZKCFreeze.sol) to preserve the account restriction.
 
@@ -12,29 +14,35 @@ The contract sources match [staking sunset PR #46 at a58d8ae](https://github.com
 | Scheduled emissions | 83,140,992.031818084647157448 ZKC |
 | Final scheduled supply | 1,083,140,992.031818084647157448 ZKC |
 
-## Reproduce the checks
+## Test the deployed implementation
 
-Use Foundry with solc 0.8.26 and an Ethereum archive RPC. Run from the repository root. No signing key is needed.
+Run from the repository root with Foundry, solc 0.8.26 and an Ethereum archive RPC. The public tests need no signing key or Foundation file.
 
 ```bash
 git submodule update --init
 git -C lib/openzeppelin-contracts-upgradeable submodule update --init lib/openzeppelin-contracts
 export MAINNET_RPC_URL='<archive RPC URL>'
 export FOUNDRY_PROFILE=freeze FOUNDRY_FFI=false
+forge test --match-contract '^ZKCSafeImportForkTest$' -vv
+```
+
+The [deployed suite](../../test/zkc/ZKCSafeImport.Fork.t.sol) checks the runtime hash and UUPS implementation slot at [block 26,659,385](https://etherscan.io/block/26659385). It calls the forked Safe v1.4.1 with simulated owner approvals and checks that two approvals fail and three succeed. It verifies the final supply, staking cutoff, claims, withdrawals and account freeze. Check that the tests ran without skips.
+
+To also run the [source suite](../../test/zkc/ZKCStakingSunset.Fork.t.sol) with a fresh build at block 26,565,559 and the [unit tests](../../test/zkc/ZKC.Sunset.t.sol), use this command.
+
+```bash
 forge test --match-contract '^ZKC(StakingSunsetFork|Sunset)Test$' -vv
 ```
 
-The [source suite](../../test/zkc/ZKCStakingSunset.Fork.t.sol) builds a fresh implementation on a fork at block 26,565,559. The [deployed suite](../../test/zkc/ZKCSafeImport.Fork.t.sol) repeats the checks at [block 26,659,385](https://etherscan.io/block/26659385) with the actual deployment and Safe v1.4.1. It simulates three owner approvals and checks that two approvals fail.
+## Optional Foundation file check
 
-Copy the original `ethereum-mainnet-zkc-upgrade.json` into this directory. Git ignores it. Take both hashes from the independently reviewed signer notes. Keep the leading `0x` on both values.
+Copy the separately supplied `ethereum-mainnet-zkc-upgrade.json` into this directory. Git ignores it. Use the SHA-256 from the independent signer notes, prefixed with `0x`. With the same RPC and Foundry settings, enable the check for one run.
 
 ```bash
-export ZKC_PACKET_SHA256='0x<file-SHA-256>'
-export ZKC_RUNTIME_HASH='0x<implementation-runtime-Keccak-256>'
-ZKC_TEST_DEPLOYED=true forge test --match-contract '^ZKCSafeImportForkTest$' -vv
+ZKC_PACKET_SHA256='0x<file-SHA-256>' forge test --match-contract '^ZKCSafeImportForkTest$' -vv
 ```
 
-The deployed suite requires the exact file bytes. It checks the proxy, chain, Safe, method, zero value and empty initializer, then submits the encoded call to the forked Safe. A skipped suite does not verify the deployment. These tests use historical state. Simulate the final transaction again against live state.
+This checks the exact file bytes, chain, Safe, single proxy call, zero value, method, implementation and empty initializer against the public test. Simulate the final transaction again against live state before signing.
 
 ## Before and after execution
 
