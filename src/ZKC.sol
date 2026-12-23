@@ -15,6 +15,8 @@ import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/U
 import {Supply} from "./libraries/Supply.sol";
 import {IZKC} from "./interfaces/IZKC.sol";
 
+error PoVWSunset();
+
 /// @title ZKC - ZK Coin
 /// @notice The main ZKC token contract with epoch-based emissions
 contract ZKC is
@@ -47,6 +49,12 @@ contract ZKC is
 
     /// @notice Duration of each epoch in seconds
     uint256 public constant EPOCH_DURATION = Supply.EPOCH_DURATION;
+
+    uint256 public constant SUNSET_TIMESTAMP = 1793836800;
+
+    /// @notice Staking emissions stop at the epoch containing this timestamp (2027-01-02 00:00:00 UTC).
+    /// @dev Claims for earlier epochs stay open, so the staking mint has no timestamp revert.
+    uint256 public constant STAKING_SUNSET_TIMESTAMP = 1798848000;
 
     /// @notice Number of epochs per year
     uint256 public constant EPOCHS_PER_YEAR = Supply.EPOCHS_PER_YEAR;
@@ -175,6 +183,7 @@ contract ZKC is
     }
 
     function _mintPoVWRewardsForRecipient(address recipient, uint256 amount) internal {
+        if (block.timestamp >= SUNSET_TIMESTAMP) revert PoVWSunset();
         uint256 totalEmissions = getTotalPoVWEmissionsAtEpochStart(getCurrentEpoch());
         uint256 claimedTotal = poVWClaimed + amount;
         if (claimedTotal > totalEmissions) {
@@ -197,40 +206,50 @@ contract ZKC is
     }
 
     /// @inheritdoc IZKC
-    function getSupplyAtEpochStart(uint256 epoch) public pure returns (uint256) {
-        return Supply.getSupplyAtEpoch(epoch);
+    function getSupplyAtEpochStart(uint256 epoch) public view returns (uint256) {
+        return INITIAL_SUPPLY + getTotalPoVWEmissionsAtEpochStart(epoch) + getTotalStakingEmissionsAtEpochStart(epoch);
+    }
+
+    /// @dev Before epoch initialization retain the original reporting behavior.
+    function _sunsetEpoch(uint256 sunset) internal view returns (uint256) {
+        if (!_epochsStarted()) return type(uint256).max;
+        if (epoch0StartTime >= sunset) return 0;
+        return (sunset - epoch0StartTime) / EPOCH_DURATION;
     }
 
     /// @inheritdoc IZKC
-    function getTotalPoVWEmissionsAtEpochStart(uint256 epoch) public pure returns (uint256) {
-        uint256 totalEmissions = getSupplyAtEpochStart(epoch) - INITIAL_SUPPLY;
+    function getTotalPoVWEmissionsAtEpochStart(uint256 epoch) public view returns (uint256) {
+        uint256 cutoffEpoch = _sunsetEpoch(SUNSET_TIMESTAMP);
+        if (epoch > cutoffEpoch) epoch = cutoffEpoch;
+        uint256 totalEmissions = Supply.getSupplyAtEpoch(epoch) - INITIAL_SUPPLY;
         return (totalEmissions * POVW_ALLOCATION_BPS + BASIS_POINTS - 1) / BASIS_POINTS;
     }
 
     /// @inheritdoc IZKC
-    function getTotalStakingEmissionsAtEpochStart(uint256 epoch) public pure returns (uint256) {
-        uint256 totalEmissions = getSupplyAtEpochStart(epoch) - INITIAL_SUPPLY;
+    function getTotalStakingEmissionsAtEpochStart(uint256 epoch) public view returns (uint256) {
+        // Before the cutoff, staking retains the original curve, including its compounding and rounding.
+        uint256 cutoffEpoch = _sunsetEpoch(STAKING_SUNSET_TIMESTAMP);
+        if (epoch > cutoffEpoch) epoch = cutoffEpoch;
+        uint256 totalEmissions = Supply.getSupplyAtEpoch(epoch) - INITIAL_SUPPLY;
         return (totalEmissions * STAKING_ALLOCATION_BPS) / BASIS_POINTS;
     }
 
     /// @inheritdoc IZKC
     function getEmissionsForEpoch(uint256 epoch) public returns (uint256) {
-        return Supply.getEmissionsForEpoch(epoch);
+        return getPoVWEmissionsForEpoch(epoch) + getStakingEmissionsForEpoch(epoch);
     }
 
     /// @inheritdoc IZKC
     function getPoVWEmissionsForEpoch(uint256 epoch) public returns (uint256) {
-        uint256 totalEmission = getEmissionsForEpoch(epoch);
-        // Round up povw emissions. Combined with staking emissions rounding down,
-        // this ensures we don't leave any dust.
+        if (epoch >= _sunsetEpoch(SUNSET_TIMESTAMP)) return 0;
+        uint256 totalEmission = Supply.getEmissionsForEpoch(epoch);
         return (totalEmission * POVW_ALLOCATION_BPS + BASIS_POINTS - 1) / BASIS_POINTS;
     }
 
     /// @inheritdoc IZKC
     function getStakingEmissionsForEpoch(uint256 epoch) public returns (uint256) {
-        uint256 totalEmission = getEmissionsForEpoch(epoch);
-        // Round down staking emissions. Combined with povw emissions rounding up,
-        // this ensures we don't leave any dust.
+        if (epoch >= _sunsetEpoch(STAKING_SUNSET_TIMESTAMP)) return 0;
+        uint256 totalEmission = Supply.getEmissionsForEpoch(epoch);
         return (totalEmission * STAKING_ALLOCATION_BPS) / BASIS_POINTS;
     }
 
