@@ -16,6 +16,8 @@ contract ZKCSunsetTest is Test {
     uint256 constant T = 1793836800;
     uint256 constant START = 1757536895;
     uint256 constant CUTOFF_EPOCH = 210;
+    uint256 constant ST = 1798848000;
+    uint256 constant STAKING_CUTOFF_EPOCH = 239;
     address owner = makeAddr("owner");
     address user;
     uint256 constant USER_KEY = 0xbeef;
@@ -82,6 +84,14 @@ contract ZKCSunsetTest is Test {
         token.upgradeToAndCall(address(implementation), "");
     }
 
+    function stakingTotal(uint256 epoch, uint256 cutoff) internal view returns (uint256) {
+        return original.getTotalStakingEmissionsAtEpochStart(epoch > cutoff ? cutoff : epoch);
+    }
+
+    function stakingEmission(uint256 epoch, uint256 cutoff) internal returns (uint256) {
+        return epoch < cutoff ? original.getStakingEmissionsForEpoch(epoch) : 0;
+    }
+
     function testUpgradePreservesStateAndPreCutoffBehavior() public {
         vm.warp(T - 1);
         vm.prank(minter);
@@ -128,21 +138,15 @@ contract ZKCSunsetTest is Test {
         upgrade();
         uint256 expectedPoVW = original.getTotalPoVWEmissionsAtEpochStart(epoch > CUTOFF_EPOCH ? CUTOFF_EPOCH : epoch);
         assertEq(token.getTotalPoVWEmissionsAtEpochStart(epoch), expectedPoVW);
-        assertEq(
-            token.getTotalStakingEmissionsAtEpochStart(epoch), original.getTotalStakingEmissionsAtEpochStart(epoch)
-        );
-        assertEq(token.getStakingEmissionsForEpoch(epoch), original.getStakingEmissionsForEpoch(epoch));
+        uint256 expectedStaking = stakingTotal(epoch, STAKING_CUTOFF_EPOCH);
+        uint256 expectedStakingEmission = stakingEmission(epoch, STAKING_CUTOFF_EPOCH);
+        assertEq(token.getTotalStakingEmissionsAtEpochStart(epoch), expectedStaking);
+        assertEq(token.getStakingEmissionsForEpoch(epoch), expectedStakingEmission);
         assertEq(
             token.getPoVWEmissionsForEpoch(epoch), epoch < CUTOFF_EPOCH ? original.getPoVWEmissionsForEpoch(epoch) : 0
         );
-        assertEq(
-            token.getSupplyAtEpochStart(epoch),
-            token.INITIAL_SUPPLY() + expectedPoVW + original.getTotalStakingEmissionsAtEpochStart(epoch)
-        );
-        assertEq(
-            token.getEmissionsForEpoch(epoch),
-            token.getPoVWEmissionsForEpoch(epoch) + original.getStakingEmissionsForEpoch(epoch)
-        );
+        assertEq(token.getSupplyAtEpochStart(epoch), token.INITIAL_SUPPLY() + expectedPoVW + expectedStaking);
+        assertEq(token.getEmissionsForEpoch(epoch), token.getPoVWEmissionsForEpoch(epoch) + expectedStakingEmission);
         if (epoch <= CUTOFF_EPOCH) assertEq(token.getSupplyAtEpochStart(epoch), original.getSupplyAtEpochStart(epoch));
     }
 
@@ -220,6 +224,11 @@ contract ZKCSunsetTest is Test {
             token.getTotalStakingEmissionsAtEpochStart(token.getCurrentEpoch()) - stakingBudget
         );
         assertEq(c.claimedTotalSupply(), token.claimedTotalSupply());
+        // T + 365 days is past the staking cutoff: supply grew up to epoch 239 and then stopped.
+        assertGt(token.totalSupply(), supply);
+        assertEq(token.totalSupply(), token.getSupplyAtEpochStart(STAKING_CUTOFF_EPOCH));
+        vm.warp(T + 3650 days);
+        assertEq(c.totalSupply(), token.getSupplyAtEpochStart(STAKING_CUTOFF_EPOCH));
     }
 
     function testUnauthorizedUpgradeAndReinitializationRejected() public {
@@ -243,11 +252,8 @@ contract ZKCSunsetTest is Test {
             for (uint256 offset; offset < 3; ++offset) {
                 uint256 epoch = boundary + offset;
                 if (boundary > 0) epoch -= 1;
-                assertEq(
-                    token.getTotalStakingEmissionsAtEpochStart(epoch),
-                    original.getTotalStakingEmissionsAtEpochStart(epoch)
-                );
-                assertEq(token.getStakingEmissionsForEpoch(epoch), original.getStakingEmissionsForEpoch(epoch));
+                assertEq(token.getTotalStakingEmissionsAtEpochStart(epoch), stakingTotal(epoch, STAKING_CUTOFF_EPOCH));
+                assertEq(token.getStakingEmissionsForEpoch(epoch), stakingEmission(epoch, STAKING_CUTOFF_EPOCH));
             }
         }
         assertGt(token.getPoVWEmissionsForEpoch(209), 0);
@@ -371,7 +377,9 @@ contract ZKCSunsetTest is Test {
             upgrade();
             assertEq(token.getTotalPoVWEmissionsAtEpochStart(300), 0);
             assertEq(token.getPoVWEmissionsForEpoch(0), 0);
-            assertEq(token.getStakingEmissionsForEpoch(300), original.getStakingEmissionsForEpoch(300));
+            // These deployments start 58 days before the staking cutoff.
+            assertEq(token.getStakingEmissionsForEpoch(0), original.getStakingEmissionsForEpoch(0));
+            assertEq(token.getStakingEmissionsForEpoch(300), 0);
         }
     }
 
@@ -415,11 +423,12 @@ contract ZKCSunsetTest is Test {
         assertEq(
             token.getPoVWEmissionsForEpoch(epoch), epoch < cutoffEpoch ? original.getPoVWEmissionsForEpoch(epoch) : 0
         );
-        assertEq(token.getStakingEmissionsForEpoch(epoch), original.getStakingEmissionsForEpoch(epoch));
+        uint256 stakingCutoff = (ST - start) / 2 days;
+        assertEq(token.getStakingEmissionsForEpoch(epoch), stakingEmission(epoch, stakingCutoff));
         assertEq(
             token.getSupplyAtEpochStart(epoch),
             original.INITIAL_SUPPLY() + original.getTotalPoVWEmissionsAtEpochStart(cappedEpoch)
-                + original.getTotalStakingEmissionsAtEpochStart(epoch)
+                + stakingTotal(epoch, stakingCutoff)
         );
         if (start < T) {
             vm.warp(T - 1);
@@ -436,14 +445,14 @@ contract ZKCSunsetTest is Test {
         token.mintPoVWRewardsForRecipient(user, 0);
     }
 
-    function testFullStakingBudgetAndNextEpochRemainIdentical() public {
+    function testFullStakingBudgetIdenticalUntilCutoffThenFrozen() public {
         vm.startPrank(owner);
         token.grantRole(token.STAKING_MINTER_ROLE(), minter);
         original.grantRole(original.STAKING_MINTER_ROLE(), minter);
         vm.stopPrank();
         upgrade();
-        uint256[7] memory timestamps =
-            [T - 1, T, T + 1, START + 211 * 2 days, START + 364 * 2 days, START + 1456 * 2 days, START + 1820 * 2 days];
+        uint256[6] memory timestamps =
+            [T - 1, T, T + 1, START + 211 * 2 days, START + 238 * 2 days, START + STAKING_CUTOFF_EPOCH * 2 days];
         for (uint256 i; i < timestamps.length; ++i) {
             vm.warp(timestamps[i]);
             uint256 budget = original.getTotalStakingEmissionsAtEpochStart(original.getCurrentEpoch());
@@ -462,32 +471,152 @@ contract ZKCSunsetTest is Test {
             assertEq(token.claimedTotalSupply(), original.claimedTotalSupply());
             assertLe(token.claimedTotalSupply(), token.totalSupply());
         }
+        // The original keeps growing. The upgraded budget stays at the epoch 239 total.
+        uint256 frozen = token.stakingClaimed();
+        assertEq(frozen, 22828240906698668139429451);
+        uint256[3] memory later = [START + 240 * 2 days, START + 364 * 2 days, START + 1820 * 2 days];
+        for (uint256 i; i < later.length; ++i) {
+            vm.warp(later[i]);
+            assertEq(token.getTotalStakingEmissionsAtEpochStart(token.getCurrentEpoch()), frozen);
+            vm.startPrank(minter);
+            original.mintStakingRewardsForRecipient(user, 1);
+            vm.expectRevert(IZKC.TotalAllocationExceeded.selector);
+            token.mintStakingRewardsForRecipient(user, 1);
+            vm.stopPrank();
+            assertEq(token.stakingClaimed(), frozen);
+            assertLe(token.claimedTotalSupply(), token.totalSupply());
+        }
     }
 
-    function testEveryEpochThroughTenYearsMatchesOriginalStakingAndFrozenPoVW() public {
+    function testStakingCutoffBoundaryMatchesMainnetSchedule() public {
+        upgrade();
+        assertEq(token.STAKING_SUNSET_TIMESTAMP(), ST);
+        assertEq(token.getStakingEmissionsForEpoch(237), original.getStakingEmissionsForEpoch(237));
+        assertEq(token.getStakingEmissionsForEpoch(238), 94386436933005554807692);
+        assertEq(token.getStakingEmissionsForEpoch(239), 0);
+        assertEq(token.getStakingEmissionsForEpoch(240), 0);
+        assertEq(token.getEmissionsForEpoch(239), 0);
+        assertEq(token.getTotalStakingEmissionsAtEpochStart(238), original.getTotalStakingEmissionsAtEpochStart(238));
+        assertEq(token.getTotalStakingEmissionsAtEpochStart(239), 22828240906698668139429451);
+        assertEq(token.getTotalStakingEmissionsAtEpochStart(240), 22828240906698668139429451);
+        assertEq(token.getTotalStakingEmissionsAtEpochStart(type(uint64).max), 22828240906698668139429451);
+        assertEq(token.getSupplyAtEpochStart(239), 1083140992031818084647157448);
+        assertEq(token.getSupplyAtEpochStart(5000), 1083140992031818084647157448);
+        // totalSupply() stops moving once epoch 239 starts.
+        vm.warp(START + 239 * 2 days - 1);
+        assertLt(token.totalSupply(), 1083140992031818084647157448);
+        vm.warp(START + 239 * 2 days);
+        assertEq(token.totalSupply(), 1083140992031818084647157448);
+        vm.warp(START + 5000 * 2 days);
+        assertEq(token.totalSupply(), 1083140992031818084647157448);
+    }
+
+    function testStakingCutoffOnEpochBoundaryAndOneSecondEitherSide() public {
+        for (uint256 i; i < 3; ++i) {
+            vm.warp(ST - STAKING_CUTOFF_EPOCH * 2 days - 1 + i);
+            (token,,) = deploySystem();
+            upgrade();
+            uint256 cutoff = i == 2 ? 238 : 239;
+            assertGt(token.getStakingEmissionsForEpoch(cutoff - 1), 0);
+            assertEq(token.getStakingEmissionsForEpoch(cutoff), 0);
+            assertEq(
+                token.getTotalStakingEmissionsAtEpochStart(cutoff + 1),
+                original.getTotalStakingEmissionsAtEpochStart(cutoff)
+            );
+        }
+        // A deployment whose epoch 0 starts at or after the cutoff never emits staking rewards.
+        vm.warp(ST);
+        (token,,) = deploySystem();
+        upgrade();
+        assertEq(token.getStakingEmissionsForEpoch(0), 0);
+        assertEq(token.getTotalStakingEmissionsAtEpochStart(300), 0);
+    }
+
+    function testClaimsAcrossStakingCutoffPayOnlyEarlierEpochs() public {
+        upgrade();
+        // Installing early changes nothing for the epoch in progress.
+        vm.warp(START + 225 * 2 days + 1);
+        assertEq(rewards.getPendingRewards(user), originalRewards.getPendingRewards(user));
+        assertGt(rewards.getPendingRewards(user), 0);
+
+        vm.warp(START + 241 * 2 days);
+        assertEq(rewards.getPendingRewards(user), 0);
+        uint256[] memory epochs = new uint256[](4);
+        epochs[0] = 237;
+        epochs[1] = 238;
+        epochs[2] = 239;
+        epochs[3] = 240;
+        uint256[] memory paid = new uint256[](2);
+        paid[0] = 237;
+        paid[1] = 238;
+        vm.prank(user);
+        uint256 expected = originalRewards.claimRewards(paid);
+        vm.prank(user);
+        uint256 actual = rewards.claimRewards(epochs);
+        assertGt(actual, 0);
+        assertEq(actual, expected);
+        assertTrue(rewards.hasUserClaimedRewards(user, 239));
+
+        // A claim made only of post-cutoff epochs mints nothing and does not revert.
+        uint256 claimed = token.stakingClaimed();
+        uint256[] memory late = new uint256[](1);
+        late[0] = 241;
+        vm.warp(START + 300 * 2 days);
+        vm.prank(user);
+        assertEq(rewards.claimRewards(late), 0);
+        assertEq(token.stakingClaimed(), claimed);
+
+        // Older epochs stay claimable long after the cutoff, and unstaking still works.
+        late[0] = 100;
+        vm.prank(user);
+        expected = originalRewards.claimRewards(late);
+        vm.prank(user);
+        assertEq(rewards.claimRewards(late), expected);
+        assertGt(expected, 0);
+        assertEq(token.balanceOf(user), original.balanceOf(user));
+        initiateBoth();
+        vm.warp(block.timestamp + 30 days);
+        completeBoth();
+    }
+
+    function testEveryStakingEpochClaimedLeavesOnlyDustUnderFrozenBudget() public {
+        upgrade();
+        vm.warp(START + 400 * 2 days);
+        uint256[] memory epochs = new uint256[](300);
+        for (uint256 i; i < epochs.length; ++i) {
+            epochs[i] = i;
+        }
+        vm.prank(user);
+        uint256 actual = rewards.claimRewards(epochs);
+        uint256 budget = token.getTotalStakingEmissionsAtEpochStart(token.getCurrentEpoch());
+        // The only staker earns every epoch in full; per-epoch rounding leaves at most one wei each.
+        assertLe(actual, budget);
+        assertLe(budget - actual, STAKING_CUTOFF_EPOCH);
+        assertEq(token.stakingClaimed(), actual);
+    }
+
+    function testEveryEpochThroughTenYearsMatchesFrozenStakingAndPoVW() public {
         upgrade();
         uint256 frozenPoVW = original.getTotalPoVWEmissionsAtEpochStart(CUTOFF_EPOCH);
         uint256 stakingPaid;
         for (uint256 epoch; epoch <= 1820; ++epoch) {
-            uint256 stakingEmission = original.getStakingEmissionsForEpoch(epoch);
-            assertEq(token.getStakingEmissionsForEpoch(epoch), stakingEmission);
-            assertEq(
-                token.getTotalStakingEmissionsAtEpochStart(epoch), original.getTotalStakingEmissionsAtEpochStart(epoch)
-            );
+            uint256 emission = stakingEmission(epoch, STAKING_CUTOFF_EPOCH);
+            assertEq(token.getStakingEmissionsForEpoch(epoch), emission);
+            assertEq(token.getTotalStakingEmissionsAtEpochStart(epoch), stakingTotal(epoch, STAKING_CUTOFF_EPOCH));
             if (epoch < CUTOFF_EPOCH) {
                 assertEq(token.getSupplyAtEpochStart(epoch), original.getSupplyAtEpochStart(epoch));
                 assertEq(token.getEmissionsForEpoch(epoch), original.getEmissionsForEpoch(epoch));
             } else {
                 assertEq(token.getTotalPoVWEmissionsAtEpochStart(epoch), frozenPoVW);
                 assertEq(token.getPoVWEmissionsForEpoch(epoch), 0);
-                assertEq(token.getEmissionsForEpoch(epoch), stakingEmission);
+                assertEq(token.getEmissionsForEpoch(epoch), emission);
                 assertEq(
                     token.getSupplyAtEpochStart(epoch),
-                    original.INITIAL_SUPPLY() + frozenPoVW + original.getTotalStakingEmissionsAtEpochStart(epoch)
+                    original.INITIAL_SUPPLY() + frozenPoVW + stakingTotal(epoch, STAKING_CUTOFF_EPOCH)
                 );
             }
             // Per-epoch rounding can leave dust relative to the cumulative budget.
-            stakingPaid += stakingEmission;
+            stakingPaid += emission;
             uint256 cumulativeBudget = token.getTotalStakingEmissionsAtEpochStart(epoch + 1);
             assertLe(stakingPaid, cumulativeBudget);
             assertLe(cumulativeBudget - stakingPaid, epoch + 1);
